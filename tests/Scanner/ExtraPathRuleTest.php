@@ -179,3 +179,28 @@ it('skips extra path when already covered by main scan path', function () {
     $shouldSkipSeparate = str_starts_with($separatePath, $mainPath) || str_starts_with($mainPath, $separatePath);
     expect($shouldSkipSeparate)->toBeFalse();
 });
+
+it('fixes an extra scan path only once when the main path uses an equivalent spelling', function () {
+    mkdir($this->tempDir.'/tests');
+    $file = $this->tempDir.'/tests/ExampleTest.php';
+    file_put_contents($file, '<?php $this->assertFormSet(["name" => "value"]);');
+
+    $process = new \Symfony\Component\Process\Process([PHP_BINARY, dirname(__DIR__, 2).'/bin/filacheck', './tests', '--fix'], $this->tempDir);
+    $process->run();
+
+    expect($process->getExitCode())->toBe(0)
+        ->and(file_get_contents($file))->toBe('<?php $this->assertSchemaStateSet(["name" => "value"]);');
+});
+
+it('scans an extra path when the main path is a sibling with a shared prefix', function () {
+    mkdir($this->tempDir.'/tests');
+    mkdir($this->tempDir.'/tests-other');
+    $file = $this->tempDir.'/tests/ExampleTest.php';
+    file_put_contents($file, '<?php $this->assertFormSet(["name" => "value"]);');
+
+    $process = new \Symfony\Component\Process\Process([PHP_BINARY, dirname(__DIR__, 2).'/bin/filacheck', 'tests-other', '--fix'], $this->tempDir);
+    $process->run();
+
+    expect($process->getExitCode())->toBe(0)
+        ->and(file_get_contents($file))->toBe('<?php $this->assertSchemaStateSet(["name" => "value"]);');
+});

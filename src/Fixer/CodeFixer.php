@@ -13,6 +13,9 @@ class CodeFixer
     /** @var array<string, array<int, array{line: int, column: int, from: string, to: string}>> */
     private array $previews = [];
 
+    /** @var array<string, string> */
+    private array $fileAliases = [];
+
     /** @var array<int, array{command: string, cwd: string, status: string, output: string, violations: int}> */
     private array $commands = [];
 
@@ -37,6 +40,7 @@ class CodeFixer
     {
         $this->results = [];
         $this->previews = [];
+        $this->fileAliases = [];
         $this->commands = [];
         $this->totalFixed = 0;
         $this->totalSkipped = 0;
@@ -57,6 +61,7 @@ class CodeFixer
             'byFile' => $this->results,
             'dryRun' => $dryRun,
             'previews' => $this->previews,
+            'fileAliases' => $this->fileAliases,
             'commands' => $this->commands,
         ];
     }
@@ -93,9 +98,13 @@ class CodeFixer
     private function groupByFile(array $violations): array
     {
         $grouped = [];
+        $paths = [];
 
         foreach ($violations as $violation) {
-            $grouped[$violation->file][] = $violation;
+            $identity = realpath($violation->file) ?: $violation->file;
+            $paths[$identity] ??= $violation->file;
+            $this->fileAliases[$violation->file] = $paths[$identity];
+            $grouped[$paths[$identity]][] = $violation;
         }
 
         return $grouped;
@@ -122,6 +131,13 @@ class CodeFixer
 
         $skipped = count($violations) - count($fixableViolations);
         $this->totalSkipped += $skipped;
+
+        $uniqueFixes = [];
+        foreach ($fixableViolations as $violation) {
+            $key = serialize([$violation->startPos, $violation->endPos, $violation->replacement]);
+            $uniqueFixes[$key] ??= $violation;
+        }
+        $fixableViolations = array_values($uniqueFixes);
 
         if (count($fixableViolations) === 0) {
             $this->results[$file] = ['fixed' => 0, 'skipped' => $skipped];

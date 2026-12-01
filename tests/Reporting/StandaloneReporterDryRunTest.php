@@ -1,6 +1,7 @@
 <?php
 
 use Filacheck\Enums\RuleCategory;
+use Filacheck\Fixer\CodeFixer;
 use Filacheck\Reporting\StandaloneReporter;
 use Filacheck\Rules\Rule;
 use Filacheck\Support\Context;
@@ -475,3 +476,33 @@ it('reports a backup failure without calling the affected fix successful', funct
     expect($output->fetch())->toContain('Backup could not be created: '.$file, 'Fixable issue. (skipped)')
         ->not->toContain('(fixed)');
 });
+
+it('reports grouped backup failures and dry-run previews for alternate paths', function (bool $dryRun) {
+    withTempDir(function (string $tempDir) use ($dryRun) {
+        $file = $tempDir.'/source.php';
+        $alternate = $tempDir.'/./source.php';
+        $content = '<?php $input->reactive();';
+        file_put_contents($file, $content);
+        if (! $dryRun) {
+            file_put_contents($file.'.bak', 'existing');
+        }
+        $rule = createRule('alternate-path');
+        $violations = [];
+        foreach ([$file, $alternate] as $index => $path) {
+            $violations[] = new Violation(level: 'warning', message: 'Issue '.($index + 1), file: $path, line: 1, rule: $rule->name(), isFixable: true, startPos: 14, endPos: 22, replacement: 'live');
+        }
+        $results = (new CodeFixer)->fix($violations, createBackup: ! $dryRun, dryRun: $dryRun);
+        $output = new BufferedOutput;
+        (new StandaloneReporter($output))->reportWithFixes([$rule], array_reverse($violations), $results);
+        $rendered = $output->fetch();
+
+        expect(file_get_contents($file))->toBe($content);
+        if ($dryRun) {
+            expect($rendered)->toContain('Proposed file changes:', '$input->live()')
+                ->and(substr_count($rendered, 'Proposed file changes:'))->toBe(1);
+        } else {
+            expect($rendered)->toContain('Issue 1 (skipped)', 'Issue 2 (skipped)')
+                ->not->toContain('(fixed)');
+        }
+    });
+})->with([true, false]);

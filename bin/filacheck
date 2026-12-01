@@ -270,10 +270,14 @@ if ($dirty) {
             }
         }
 
+        $mainPath = realpath($path);
         foreach ($extraPathOwners as $extraPath => $rulesForPath) {
-            $fullPath = getcwd().DIRECTORY_SEPARATOR.$extraPath;
+            $fullPath = realpath(getcwd().DIRECTORY_SEPARATOR.$extraPath);
             // Skip if already covered by the main scan path
-            if (is_dir($fullPath) && ! str_starts_with($fullPath, $path) && ! str_starts_with($path, $fullPath)) {
+            if ($fullPath !== false && is_dir($fullPath) && $mainPath !== false
+                && $fullPath !== $mainPath
+                && ! str_starts_with($fullPath, rtrim($mainPath, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR)
+                && ! str_starts_with($mainPath, rtrim($fullPath, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR)) {
                 $extraViolations = $scanner->scan($fullPath, getcwd(), $rulesForPath);
                 $violations = array_merge($violations, $extraViolations);
             }

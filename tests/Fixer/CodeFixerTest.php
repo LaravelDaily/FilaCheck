@@ -404,6 +404,36 @@ it('handles multiple files', function () {
     expect(file_get_contents($file2))->toBe('<?php $b->live();');
 });
 
+it('deduplicates equivalent file paths while retaining distinct fixes', function (string $mode) {
+    $file = $this->tempDir.'/test.php';
+    $content = '<?php $input->reactive()->reactive();';
+    file_put_contents($file, $content);
+    $paths = [$file, $this->tempDir.'/./test.php'];
+    $violations = [];
+    foreach ([$paths[0], $paths[1], $paths[1]] as $index => $path) {
+        $position = $index === 2 ? strrpos($content, 'reactive') : strpos($content, 'reactive');
+        $violations[] = new Violation(level: 'warning', message: 'Fixable', file: $path, line: 1, isFixable: true, startPos: $position, endPos: $position + 8, replacement: 'live');
+    }
+
+    if ($mode === 'blocked') {
+        file_put_contents($file.'.bak', 'existing');
+    }
+
+    $results = (new CodeFixer)->fix($violations, createBackup: $mode === 'backup' || $mode === 'blocked', dryRun: $mode === 'dry');
+
+    expect(file_get_contents($file))->toBe(in_array($mode, ['dry', 'blocked'], true) ? $content : '<?php $input->live()->live();')
+        ->and($results['byFile'])->toHaveCount(1);
+    if ($mode === 'blocked') {
+        expect($results['fixed'])->toBe(0)->and($results['skipped'])->toBe(2)
+            ->and(file_get_contents($file.'.bak'))->toBe('existing');
+    } else {
+        expect($results['fixed'])->toBe(2)->and($results['previews'][$file])->toHaveCount(2);
+        if ($mode === 'backup') {
+            expect(file_get_contents($file.'.bak'))->toBe($content);
+        }
+    }
+})->with(['normal', 'dry', 'backup', 'blocked']);
+
 function makeCommandFixture(string $tempDir): string
 {
     $project = $tempDir.'/project-'.uniqid();
