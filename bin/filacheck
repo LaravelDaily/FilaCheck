@@ -10,6 +10,7 @@ use Filacheck\Rules\BladeRule;
 use Filacheck\Rules\ExtraPathRule;
 use Filacheck\Scanner\ResourceScanner;
 use Filacheck\Support\GitDirtyFiles;
+use Filacheck\Support\PathIdentity;
 use Filacheck\Support\RuleRegistry;
 use Filacheck\Support\RunContext;
 use Symfony\Component\Console\Output\ConsoleOutput;
@@ -275,9 +276,8 @@ if ($dirty) {
             $fullPath = realpath(getcwd().DIRECTORY_SEPARATOR.$extraPath);
             // Skip if already covered by the main scan path
             if ($fullPath !== false && is_dir($fullPath) && $mainPath !== false
-                && $fullPath !== $mainPath
-                && ! str_starts_with($fullPath, rtrim($mainPath, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR)
-                && ! str_starts_with($mainPath, rtrim($fullPath, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR)) {
+                && ! PathIdentity::contains($mainPath, $fullPath)
+                && ! PathIdentity::contains($fullPath, $mainPath)) {
                 $extraViolations = $scanner->scan($fullPath, getcwd(), $rulesForPath);
                 $violations = array_merge($violations, $extraViolations);
             }

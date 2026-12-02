@@ -2,6 +2,7 @@
 
 namespace Filacheck\Fixer;
 
+use Filacheck\Support\PathIdentity;
 use Filacheck\Support\Violation;
 use Symfony\Component\Process\Process;
 
@@ -101,7 +102,7 @@ class CodeFixer
         $paths = [];
 
         foreach ($violations as $violation) {
-            $identity = realpath($violation->file) ?: $violation->file;
+            $identity = PathIdentity::of($violation->file);
             $paths[$identity] ??= $violation->file;
             $this->fileAliases[$violation->file] = $paths[$identity];
             $grouped[$paths[$identity]][] = $violation;

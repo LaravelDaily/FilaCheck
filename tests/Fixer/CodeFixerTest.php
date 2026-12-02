@@ -434,6 +434,39 @@ it('deduplicates equivalent file paths while retaining distinct fixes', function
     }
 })->with(['normal', 'dry', 'backup', 'blocked']);
 
+it('groups case variants only when they refer to the same file', function () {
+    $file = $this->tempDir.'/source.php';
+    $alternate = $this->tempDir.'/SOURCE.php';
+    $content = '<?php $input->reactive();';
+    file_put_contents($file, $content);
+    $sameFile = is_file($alternate);
+
+    if (! $sameFile) {
+        file_put_contents($alternate, $content);
+    }
+
+    $violations = [];
+    foreach ([$file, $alternate] as $path) {
+        $violations[] = new Violation(
+            level: 'warning',
+            message: 'Fixable',
+            file: $path,
+            line: 1,
+            isFixable: true,
+            startPos: 14,
+            endPos: 22,
+            replacement: 'live',
+        );
+    }
+
+    $results = (new CodeFixer)->fix($violations);
+
+    expect($results['fixed'])->toBe($sameFile ? 1 : 2)
+        ->and($results['byFile'])->toHaveCount($sameFile ? 1 : 2)
+        ->and(file_get_contents($file))->toBe('<?php $input->live();')
+        ->and(file_get_contents($alternate))->toBe('<?php $input->live();');
+});
+
 function makeCommandFixture(string $tempDir): string
 {
     $project = $tempDir.'/project-'.uniqid();
