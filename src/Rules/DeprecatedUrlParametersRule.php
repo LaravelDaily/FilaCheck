@@ -47,12 +47,24 @@ class DeprecatedUrlParametersRule implements FixableRule, ProvidesAgentFix
         $stringEnd = $node->getEndFilePos();
         $rawString = substr($context->code, $stringStart, $stringEnd - $stringStart + 1);
 
-        foreach (self::RENAMED_PARAMETERS as $old => $new) {
-            if (! str_contains($node->value, $old)) {
-                continue;
-            }
+        $isDoc = in_array($node->getAttribute('kind'), [String_::KIND_HEREDOC, String_::KIND_NOWDOC], true);
 
-            $offset = strpos($rawString, $old);
+        if ($isDoc) {
+            preg_match('/\A[^\r\n]*(?:\r\n|\n|\r)/', $rawString, $opening);
+            $docLabel = $node->getAttribute('docLabel');
+            $openingLabelStart = $stringStart + strpos($opening[0], $docLabel);
+            $closingLabelStart = $stringEnd + 1 - strlen($docLabel);
+            $bodyOffset = strlen($opening[0]);
+            $rawString = substr($rawString, $bodyOffset, -strlen($docLabel));
+            $stringStart += $bodyOffset;
+        }
+
+        $parameterNames = implode('|', array_keys(self::RENAMED_PARAMETERS));
+        $pattern = '/(?<![A-Za-z0-9_])(?:'.$parameterNames.')(?![A-Za-z0-9_])/';
+        preg_match_all($pattern, $rawString, $matches, PREG_OFFSET_CAPTURE);
+
+        foreach ($matches[0] as [$old, $offset]) {
+            $new = self::RENAMED_PARAMETERS[$old];
             $absoluteStart = $stringStart + $offset;
             $absoluteEnd = $absoluteStart + strlen($old);
 
@@ -67,6 +79,34 @@ class DeprecatedUrlParametersRule implements FixableRule, ProvidesAgentFix
                 endPos: $absoluteEnd,
                 replacement: $new,
             );
+        }
+
+        if ($isDoc && $violations !== []) {
+            $fixedBody = preg_replace_callback($pattern, fn ($match) => self::RENAMED_PARAMETERS[$match[0]], $rawString);
+            $closingPattern = '/(?:\A|[\r\n])[ \t]*'.preg_quote($docLabel, '/').'(?![A-Za-z0-9_\x80-\xff])/';
+
+            if (preg_match($closingPattern, $fixedBody)) {
+                $newLabel = 'FILACHECK_URL_PARAMETERS';
+                $suffix = 0;
+
+                while (str_contains($fixedBody, $newLabel)) {
+                    $newLabel = 'FILACHECK_URL_PARAMETERS_'.++$suffix;
+                }
+
+                foreach ([$openingLabelStart, $closingLabelStart] as $labelStart) {
+                    $violations[] = new Violation(
+                        level: 'warning',
+                        message: 'Preserve the document delimiter after URL-parameter replacements.',
+                        file: $context->file,
+                        line: $this->getLineFromPosition($context->code, $labelStart),
+                        isFixable: true,
+                        startPos: $labelStart,
+                        endPos: $labelStart + strlen($docLabel),
+                        replacement: $newLabel,
+                        silent: true,
+                    );
+                }
+            }
         }
 
         return $violations;
