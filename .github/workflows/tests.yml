@@ -50,3 +50,7 @@ jobs:
 
       - name: Run tests
         run: php vendor/bin/pest ${{ matrix.test_path }}
+
+      - name: Test CLI path casing on Windows
+        if: runner.os == 'Windows'
+        run: php vendor/bin/pest tests/Scanner/ExtraPathRuleTest.php --filter 'respects filesystem case sensitivity'

@@ -179,3 +179,54 @@ it('skips extra path when already covered by main scan path', function () {
     $shouldSkipSeparate = str_starts_with($separatePath, $mainPath) || str_starts_with($mainPath, $separatePath);
     expect($shouldSkipSeparate)->toBeFalse();
 });
+
+it('fixes an extra scan path only once when the main path uses an equivalent spelling', function () {
+    mkdir($this->tempDir.'/tests');
+    $file = $this->tempDir.'/tests/ExampleTest.php';
+    file_put_contents($file, '<?php $this->assertFormSet(["name" => "value"]);');
+
+    $process = new \Symfony\Component\Process\Process([PHP_BINARY, dirname(__DIR__, 2).'/bin/filacheck', './tests', '--fix'], $this->tempDir);
+    $process->run();
+
+    expect($process->getExitCode())->toBe(0)
+        ->and(file_get_contents($file))->toBe('<?php $this->assertSchemaStateSet(["name" => "value"]);');
+});
+
+it('respects filesystem case sensitivity when checking overlapping scan paths', function (string $mainPath) {
+    $lower = $this->tempDir.'/tests/Unit';
+    $upper = $this->tempDir.'/TESTS/Unit';
+    mkdir($lower, 0755, true);
+    $sameDirectory = is_dir($upper);
+
+    if (! $sameDirectory) {
+        mkdir($upper, 0755, true);
+    }
+
+    $content = '<?php $this->assertFormSet(["name" => "value"]);';
+    file_put_contents($lower.'/ExampleTest.php', $content);
+    if (! $sameDirectory) {
+        file_put_contents($upper.'/ExampleTest.php', $content);
+    }
+
+    $process = new \Symfony\Component\Process\Process([PHP_BINARY, dirname(__DIR__, 2).'/bin/filacheck', $mainPath, '--fix'], $this->tempDir);
+    $process->run();
+
+    $fixed = '<?php $this->assertSchemaStateSet(["name" => "value"]);';
+    expect($process->getExitCode())->toBe(0)
+        ->and(file_get_contents($lower.'/ExampleTest.php'))->toBe($fixed)
+        ->and(file_get_contents($upper.'/ExampleTest.php'))->toBe($fixed)
+        ->and(substr_count($process->getOutput(), 'The `assertFormSet()` method is deprecated.'))->toBe($sameDirectory ? 1 : 2);
+})->with(['TESTS', 'TESTS/Unit']);
+
+it('scans an extra path when the main path is a sibling with a shared prefix', function () {
+    mkdir($this->tempDir.'/tests');
+    mkdir($this->tempDir.'/tests-other');
+    $file = $this->tempDir.'/tests/ExampleTest.php';
+    file_put_contents($file, '<?php $this->assertFormSet(["name" => "value"]);');
+
+    $process = new \Symfony\Component\Process\Process([PHP_BINARY, dirname(__DIR__, 2).'/bin/filacheck', 'tests-other', '--fix'], $this->tempDir);
+    $process->run();
+
+    expect($process->getExitCode())->toBe(0)
+        ->and(file_get_contents($file))->toBe('<?php $this->assertSchemaStateSet(["name" => "value"]);');
+});

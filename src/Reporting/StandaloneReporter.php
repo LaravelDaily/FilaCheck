@@ -169,6 +169,12 @@ class StandaloneReporter implements ReporterInterface
     {
         $violations = array_values(array_filter($violations, fn (Violation $v) => ! $v->silent));
         $this->initializeDryRunPreviewState($fixResults);
+        $byFile = $fixResults['byFile'];
+        foreach ($fixResults['fileAliases'] ?? [] as $alias => $file) {
+            if (isset($byFile[$file])) {
+                $byFile[$alias] = $byFile[$file];
+            }
+        }
 
         $violationsByRule = [];
         foreach ($violations as $violation) {
@@ -187,7 +193,7 @@ class StandaloneReporter implements ReporterInterface
                 $this->output->write('<fg=green>.</>');
                 $passCount++;
             } else {
-                $fixableCount = count(array_filter($ruleViolations, fn ($v) => $v->isFixable && ! ($fixResults['byFile'][$v->file]['backupFailed'] ?? false)));
+                $fixableCount = count(array_filter($ruleViolations, fn ($v) => $v->isFixable && ! ($byFile[$v->file]['backupFailed'] ?? false)));
                 $unfixableCount = count($ruleViolations) - $fixableCount;
 
                 if ($fixableCount > 0 && $unfixableCount === 0) {
@@ -219,7 +225,7 @@ class StandaloneReporter implements ReporterInterface
 
         if (count($allFailedRules) > 0) {
             foreach ($allFailedRules as $ruleName => $data) {
-                $this->reportFailedRuleWithFixInfo($ruleName, $data['rule'], $data['violations'], $fixResults['byFile']);
+                $this->reportFailedRuleWithFixInfo($ruleName, $data['rule'], $data['violations'], $byFile);
             }
         }
 

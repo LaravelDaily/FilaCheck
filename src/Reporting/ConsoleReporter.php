@@ -268,6 +268,12 @@ class ConsoleReporter implements ReporterInterface
     public function reportWithFixes(array $rules, array $violations, array $fixResults): void
     {
         $violations = array_values(array_filter($violations, fn (Violation $v) => ! $v->silent));
+        $byFile = $fixResults['byFile'];
+        foreach ($fixResults['fileAliases'] ?? [] as $alias => $file) {
+            if (isset($byFile[$file])) {
+                $byFile[$alias] = $byFile[$file];
+            }
+        }
 
         $violationsByRule = [];
         foreach ($violations as $violation) {
@@ -286,7 +292,7 @@ class ConsoleReporter implements ReporterInterface
                 $this->command->getOutput()->write('<fg=green>.</>');
                 $passCount++;
             } else {
-                $fixableCount = count(array_filter($ruleViolations, fn ($v) => $v->isFixable && ! ($fixResults['byFile'][$v->file]['backupFailed'] ?? false)));
+                $fixableCount = count(array_filter($ruleViolations, fn ($v) => $v->isFixable && ! ($byFile[$v->file]['backupFailed'] ?? false)));
                 $unfixableCount = count($ruleViolations) - $fixableCount;
 
                 if ($fixableCount > 0 && $unfixableCount === 0) {
@@ -317,7 +323,7 @@ class ConsoleReporter implements ReporterInterface
 
         if (count($allFailedRules) > 0) {
             foreach ($allFailedRules as $ruleName => $data) {
-                $this->reportFailedRuleWithFixInfo($ruleName, $data['rule'], $data['violations'], $fixResults['byFile']);
+                $this->reportFailedRuleWithFixInfo($ruleName, $data['rule'], $data['violations'], $byFile);
             }
         }
 

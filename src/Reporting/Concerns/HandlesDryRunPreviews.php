@@ -11,6 +11,9 @@ trait HandlesDryRunPreviews
     /** @var array<string, array<int, array{line: int, column: int, from: string, to: string}>> */
     private array $previewsByFile = [];
 
+    /** @var array<string, string> */
+    private array $previewFileAliases = [];
+
     /** @var array<string, array<int, bool>> */
     private array $consumedPreviewIndexes = [];
 
@@ -21,6 +24,7 @@ trait HandlesDryRunPreviews
     {
         $this->isDryRun = (bool) ($fixResults['dryRun'] ?? false);
         $this->previewsByFile = $fixResults['previews'] ?? [];
+        $this->previewFileAliases = $fixResults['fileAliases'] ?? [];
         $this->consumedPreviewIndexes = [];
         $this->fileLinesCache = [];
     }
@@ -30,6 +34,7 @@ trait HandlesDryRunPreviews
      */
     protected function consumePreviewChanges(string $file, int $line): array
     {
+        $file = $this->previewFileAliases[$file] ?? $file;
         $allFileChanges = $this->previewsByFile[$file] ?? [];
         $consumedIndexes = $this->consumedPreviewIndexes[$file] ?? [];
         $changes = [];
@@ -53,6 +58,7 @@ trait HandlesDryRunPreviews
      */
     protected function consumeRemainingPreviewChanges(string $file): array
     {
+        $file = $this->previewFileAliases[$file] ?? $file;
         $allFileChanges = $this->previewsByFile[$file] ?? [];
         $consumedIndexes = $this->consumedPreviewIndexes[$file] ?? [];
         $remainingChanges = [];
