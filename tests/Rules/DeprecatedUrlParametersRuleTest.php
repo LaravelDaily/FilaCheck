@@ -212,6 +212,29 @@ PHP;
     $this->assertNoViolations($this->scanCode(new DeprecatedUrlParametersRule, $fixedCode));
 });
 
+it('preserves query values containing deprecated parameter names', function (string $url, string $expected, int $count, string $format) {
+    $wrap = fn (string $value) => match ($format) {
+        'single' => "<?php \$url = '".$value."';",
+        'double' => '<?php $url = "'.$value.'";',
+        'heredoc' => "<?php\n\$url = <<<URL\n".$value."\nURL;",
+        'nowdoc' => "<?php\n\$url = <<<'URL'\n".$value."\nURL;",
+    };
+    $code = $wrap($url);
+
+    $this->assertViolationCount($count, $this->scanCode(new DeprecatedUrlParametersRule, $code));
+    $fixedCode = $this->scanAndFix(new DeprecatedUrlParametersRule, $code);
+
+    expect($fixedCode)->toBe($wrap($expected));
+    $this->assertCodeResolves($fixedCode);
+    $this->assertNoViolations($this->scanCode(new DeprecatedUrlParametersRule, $fixedCode));
+})->with([
+    'search value' => ['/users?tableSearch=tableSearch', '/users?search=tableSearch', 1],
+    'current key' => ['/users?search=tableSearch', '/users?search=tableSearch', 0],
+    'repeated keys' => ['?tableSearch=tableSearch&tableSearch=tableGroupingDirection', '?search=tableSearch&search=tableGroupingDirection', 2],
+    'overlapping names' => ['?tableGrouping=tableGroupingDirection&tableGroupingDirection=tableGrouping', '?grouping=tableGroupingDirection&groupingDirection=tableGrouping', 2],
+    'embedded value' => ['?tableSearch=prefix-tableSearch=tableSort&activeTab=tableFilters', '?search=prefix-tableSearch=tableSort&tab=tableFilters', 2],
+])->with(['single', 'double', 'heredoc', 'nowdoc']);
+
 it('leaves longer identifiers unchanged', function (string $name) {
     $code = '<?php $url = "?'.$name.'=value";';
 

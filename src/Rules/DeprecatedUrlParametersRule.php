@@ -60,7 +60,8 @@ class DeprecatedUrlParametersRule implements FixableRule, ProvidesAgentFix
         }
 
         $parameterNames = implode('|', array_keys(self::RENAMED_PARAMETERS));
-        $pattern = '/(?<![A-Za-z0-9_])(?:'.$parameterNames.')(?![A-Za-z0-9_])/';
+        // Skip query-string values so only parameter names are renamed.
+        $pattern = '/=[^&#\s\'"]*(*SKIP)(*F)|(?<![A-Za-z0-9_])(?:'.$parameterNames.')(?![A-Za-z0-9_])/';
         preg_match_all($pattern, $rawString, $matches, PREG_OFFSET_CAPTURE);
 
         foreach ($matches[0] as [$old, $offset]) {
