@@ -94,9 +94,9 @@ PHP;
     expect($this->scanCode(new DeprecatedUrlParametersRule, $fixedCode))->toBe([]);
 });
 
-it('keeps doc labels when a replacement is followed by a non-ASCII identifier byte', function () {
-    $code = "<?php\n\$value = <<<'search'\ntableSearché\nsearch;";
-    $expected = "<?php\n\$value = <<<'search'\nsearché\nsearch;";
+it('keeps doc labels when a longer non-ASCII word starts a body line', function () {
+    $code = "<?php\n\$value = <<<'search'\n?tableSearch=one\nsearché\nsearch;";
+    $expected = "<?php\n\$value = <<<'search'\n?search=one\nsearché\nsearch;";
     $this->assertCodeResolves($code);
     $violations = $this->scanCode(new DeprecatedUrlParametersRule, $code);
 
@@ -212,9 +212,9 @@ PHP;
     $this->assertNoViolations($this->scanCode(new DeprecatedUrlParametersRule, $fixedCode));
 });
 
-it('preserves query values containing deprecated parameter names', function (string $url, string $expected, int $count, string $format) {
+it('renames URL query keys while preserving paths, values and fragments', function (string $url, string $expected, int $count, string $format) {
     $wrap = fn (string $value) => match ($format) {
-        'single' => "<?php \$url = '".$value."';",
+        'single' => '<?php $url = '.var_export($value, true).';',
         'double' => '<?php $url = "'.$value.'";',
         'heredoc' => "<?php\n\$url = <<<URL\n".$value."\nURL;",
         'nowdoc' => "<?php\n\$url = <<<'URL'\n".$value."\nURL;",
@@ -233,7 +233,26 @@ it('preserves query values containing deprecated parameter names', function (str
     'repeated keys' => ['?tableSearch=tableSearch&tableSearch=tableGroupingDirection', '?search=tableSearch&search=tableGroupingDirection', 2],
     'overlapping names' => ['?tableGrouping=tableGroupingDirection&tableGroupingDirection=tableGrouping', '?grouping=tableGroupingDirection&groupingDirection=tableGrouping', 2],
     'embedded value' => ['?tableSearch=prefix-tableSearch=tableSort&activeTab=tableFilters', '?search=prefix-tableSearch=tableSort&tab=tableFilters', 2],
+    'apostrophe in value' => ["/users?tableSearch=O'tableSearch", "/users?search=O'tableSearch", 1],
+    'equals sign in path' => ['/users/filter=active?tableSearch=bob', '/users/filter=active?search=bob', 1],
+    'deprecated name in path' => ['/tableSearch?activeTab=open', '/tableSearch?tab=open', 1],
+    'fragment after query' => ['/users?tableSearch=bob#tableSearch', '/users?search=bob#tableSearch', 1],
+    'fragment with query-like text' => ['/users#jump?tableSearch=bob&activeTab=open', '/users#jump?tableSearch=bob&activeTab=open', 0],
+    'encoded filter brackets' => ['?tableFilters%5BtableSearch%5D=tableSort', '?filters%5BtableSearch%5D=tableSort', 1],
+    'query continuation' => ['&tableSearch=a?activeTab=open&tableSort=name', '&search=a?activeTab=open&sort=name', 2],
+    'bare query string' => ['tableFilters[status]=open&tableSort=name', 'filters[status]=open&sort=name', 2],
 ])->with(['single', 'double', 'heredoc', 'nowdoc']);
+
+it('preserves escapes and fragment text that resembles a query', function () {
+    $code = <<<'PHP'
+<?php
+$text = "\tableSort";
+$url = "/users\x23fragment?tableSearch=bob";
+PHP;
+
+    $this->assertNoViolations($this->scanCode(new DeprecatedUrlParametersRule, $code));
+    expect($this->scanAndFix(new DeprecatedUrlParametersRule, $code))->toBe($code);
+});
 
 it('leaves longer identifiers unchanged', function (string $name) {
     $code = '<?php $url = "?'.$name.'=value";';

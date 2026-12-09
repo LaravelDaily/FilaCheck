@@ -57,14 +57,22 @@ class DeprecatedUrlParametersRule implements FixableRule, ProvidesAgentFix
             $bodyOffset = strlen($opening[0]);
             $rawString = substr($rawString, $bodyOffset, -strlen($docLabel));
             $stringStart += $bodyOffset;
+        } else {
+            $bodyOffset = strcspn($rawString, "'\"") + 1;
+            $rawString = substr($rawString, $bodyOffset, -1);
+            $stringStart += $bodyOffset;
         }
 
-        $parameterNames = implode('|', array_keys(self::RENAMED_PARAMETERS));
-        // Skip query-string values so only parameter names are renamed.
-        $pattern = '/=[^&#\s\'"]*(*SKIP)(*F)|(?<![A-Za-z0-9_])(?:'.$parameterNames.')(?![A-Za-z0-9_])/';
-        preg_match_all($pattern, $rawString, $matches, PREG_OFFSET_CAPTURE);
+        // Escapes can introduce delimiters that have no matching source byte.
+        $nonDelimiters = '/[^?&#=\[\]]+/';
+        if (str_contains($rawString, '\\')
+            && preg_replace($nonDelimiters, '', $rawString) !== preg_replace($nonDelimiters, '', $node->value)) {
+            return [];
+        }
 
-        foreach ($matches[0] as [$old, $offset]) {
+        $matches = $this->findParameters($rawString, $isDoc);
+
+        foreach ($matches as [$old, $offset]) {
             $new = self::RENAMED_PARAMETERS[$old];
             $absoluteStart = $stringStart + $offset;
             $absoluteEnd = $absoluteStart + strlen($old);
@@ -83,7 +91,11 @@ class DeprecatedUrlParametersRule implements FixableRule, ProvidesAgentFix
         }
 
         if ($isDoc && $violations !== []) {
-            $fixedBody = preg_replace_callback($pattern, fn ($match) => self::RENAMED_PARAMETERS[$match[0]], $rawString);
+            $fixedBody = $rawString;
+            foreach (array_reverse($matches) as [$old, $offset]) {
+                $fixedBody = substr_replace($fixedBody, self::RENAMED_PARAMETERS[$old], $offset, strlen($old));
+            }
+
             $closingPattern = '/(?:\A|[\r\n])[ \t]*'.preg_quote($docLabel, '/').'(?![A-Za-z0-9_\x80-\xff])/';
 
             if (preg_match($closingPattern, $fixedBody)) {
@@ -111,6 +123,46 @@ class DeprecatedUrlParametersRule implements FixableRule, ProvidesAgentFix
         }
 
         return $violations;
+    }
+
+    /** @return list<array{string, int}> */
+    private function findParameters(string $body, bool $isDoc): array
+    {
+        $matches = [];
+        $lines = $isDoc ? preg_split('/\r\n|\r|\n/', $body, flags: PREG_SPLIT_OFFSET_CAPTURE) : [[$body, 0]];
+
+        foreach ($lines as [$line, $lineOffset]) {
+            if ($isDoc) {
+                $indent = strspn($line, " \t");
+                $line = substr($line, $indent);
+                $lineOffset += $indent;
+            }
+
+            $standalone = $isDoc ? rtrim($line, " \t;") : $line;
+            if (isset(self::RENAMED_PARAMETERS[$standalone])) {
+                $matches[] = [$standalone, $lineOffset];
+
+                continue;
+            }
+
+            $query = substr($line, 0, strcspn($line, '#'));
+            $queryMarker = strpos($query, '?');
+            if (! str_starts_with($query, '&') && $queryMarker !== false) {
+                $query = substr($query, $queryMarker + 1);
+                $lineOffset += $queryMarker + 1;
+            } elseif (! preg_match('/\A(?:&|[A-Za-z0-9_.%~\[\]-]+=)/', $query)) {
+                continue;
+            }
+
+            preg_match_all('/(?:\A|&)\K[A-Za-z0-9_]+(?==|&|\[|%5[bB]|\z)/', $query, $keys, PREG_OFFSET_CAPTURE);
+            foreach ($keys[0] as [$key, $keyOffset]) {
+                if (isset(self::RENAMED_PARAMETERS[$key])) {
+                    $matches[] = [$key, $lineOffset + $keyOffset];
+                }
+            }
+        }
+
+        return $matches;
     }
 
     public function agentFix(Violation $violation): mixed
