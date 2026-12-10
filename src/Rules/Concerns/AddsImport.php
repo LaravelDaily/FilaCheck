@@ -37,14 +37,20 @@ trait AddsImport
     }
 
     /**
-     * Build a silent violation that inserts `use $class;` when nothing in the
-     * file is imported under its short name yet. Returns null when the short
-     * name is already taken, so check `conflictingImport()` first.
+     * Build a violation that inserts `use $class;` when nothing in the file is
+     * imported under its short name yet. Returns null when the short name is
+     * already taken, so check `conflictingImport()` first.
+     *
+     * Silent by default: a missing import added alongside a visible fix is a
+     * supporting change and should not be reported on its own. Pass
+     * `$silent = false` when the missing import IS the finding (for example a
+     * standalone `Tab::make()` with no import), so it is reported visibly and
+     * fails the scan.
      *
      * Also accepts a full `use Foo\Bar;` statement, the format this method
      * took before, so rules written against it keep working.
      */
-    protected function buildImportViolation(string $class, Context $context): ?Violation
+    protected function buildImportViolation(string $class, Context $context, bool $silent = true): ?Violation
     {
         if (preg_match('/^use\s+([^;\s]+)\s*;$/', trim($class), $match)) {
             $class = $match[1];
@@ -81,7 +87,7 @@ trait AddsImport
             startPos: $insertionPoint,
             endPos: $insertionPoint,
             replacement: $importStatement,
-            silent: true,
+            silent: $silent,
         );
     }
 

@@ -91,7 +91,7 @@ PHP;
     expect($fixedCode)->toContain('use Filament\Schemas\Components\Tabs\Tab;');
 });
 
-it('adds missing Tab import when Tab::make() used without import', function () {
+it('reports a missing Tab import visibly and fixes it when Tab::make() is used without an import', function () {
     $code = <<<'PHP'
 <?php
 
@@ -108,7 +108,10 @@ PHP;
 
     $violations = $this->scanCode(new WrongTabNamespaceRule, $code);
 
-    $this->assertNoViolations($violations);
+    // A standalone missing import is the file's only finding, so it is reported
+    // visibly (not a hidden supporting change) and fails the scan.
+    $this->assertViolationCount(1, $violations);
+    $this->assertViolationContains('Missing import', $violations);
 
     $fixedCode = $this->scanAndFix(new WrongTabNamespaceRule, $code);
 
