@@ -281,3 +281,70 @@ PHP;
     expect(substr_count($fixedCode, 'use Filament\Schemas\Components\Tabs\Tab;'))->toBe(1);
     $this->assertCodeResolves($fixedCode);
 });
+
+/**
+ * Force Windows-style CRLF line endings regardless of how git checked the
+ * fixture out, so the test exercises the real CRLF path on every platform.
+ */
+function toCrlf(string $code): string
+{
+    return str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $code));
+}
+
+it('adds the Tab import below the namespace on a CRLF file with an existing import', function () {
+    // A missing Tab import added by --fix must land below the namespace and the
+    // file must still parse. On CRLF the fixer used to fail its `use ...;\n`
+    // match (the line ends `;\r\n`), fall through to the `<?php` anchor, and
+    // insert the import ABOVE the namespace - invalid PHP, while the CLI still
+    // reported success.
+    $code = toCrlf(<<<'PHP'
+<?php
+
+namespace App\Filament\Resources;
+
+use Filament\Resources\Resource;
+
+class FooResource extends Resource
+{
+    public function form(): void
+    {
+        Tab::make('Details');
+    }
+}
+PHP);
+
+    $fixedCode = $this->scanAndFix(new WrongTabNamespaceRule, $code);
+
+    expect($fixedCode)->toContain('use Filament\Schemas\Components\Tabs\Tab;');
+    expect(strpos($fixedCode, 'use Filament\Schemas\Components\Tabs\Tab;'))
+        ->toBeGreaterThan(strpos($fixedCode, 'namespace App\Filament\Resources;'));
+    $this->assertCodeResolves($fixedCode);
+});
+
+it('adds the Tab import below the namespace when the file has no imports (LF and CRLF)', function (string $eol) {
+    // Even with LF, a namespaced file with no existing imports anchored on
+    // `<?php` and put the new import above the namespace. The import must land
+    // after the namespace declaration.
+    $code = <<<'PHP'
+<?php
+
+namespace App\Filament\Resources;
+
+class FooResource
+{
+    public function form(): void
+    {
+        Tab::make('Details');
+    }
+}
+PHP;
+
+    $code = $eol === "\r\n" ? toCrlf($code) : $code;
+
+    $fixedCode = $this->scanAndFix(new WrongTabNamespaceRule, $code);
+
+    expect($fixedCode)->toContain('use Filament\Schemas\Components\Tabs\Tab;');
+    expect(strpos($fixedCode, 'use Filament\Schemas\Components\Tabs\Tab;'))
+        ->toBeGreaterThan(strpos($fixedCode, 'namespace App\Filament\Resources;'));
+    $this->assertCodeResolves($fixedCode);
+})->with(['LF' => "\n", 'CRLF' => "\r\n"]);

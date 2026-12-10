@@ -68,10 +68,28 @@ trait AddsImport
         $useStatement = "use {$class};";
         $importStatement = $useStatement . "\n";
 
-        if (preg_match_all('/^use\s+[^;]+;[ \t]*\n/m', $context->code, $matches, PREG_OFFSET_CAPTURE)) {
+        // Insert after the last existing import when there is one. The line
+        // terminator is matched as `\r?\n` so a CRLF file (`use Foo;\r\n`) still
+        // matches; the earlier bare `\n` missed every CRLF import, fell through to
+        // the `<?php` anchor, and placed the new import above the namespace -
+        // invalid PHP, while the CLI still reported success.
+        if (preg_match_all('/^use\s+[^;]+;[ \t]*\r?\n/m', $context->code, $matches, PREG_OFFSET_CAPTURE)) {
             $lastMatch = end($matches[0]);
             $insertionPoint = $lastMatch[1] + strlen($lastMatch[0]);
+        } elseif (preg_match('/^namespace\s+[^;]+;[ \t]*\r?\n/m', $context->code, $match, PREG_OFFSET_CAPTURE)) {
+            // No imports yet, but a namespace is present: insert right after it. A
+            // `use` statement has to follow the namespace declaration, so anchoring
+            // on `<?php` here would place the import above the namespace and make
+            // the file invalid PHP.
+            $insertionPoint = $match[0][1] + strlen($match[0][0]);
+            $importStatement = "\n" . $importStatement;
+        } elseif (preg_match('/^declare\s*\([^)]*\)\s*;[ \t]*\r?\n/m', $context->code, $match, PREG_OFFSET_CAPTURE)) {
+            // No namespace, but a `declare(...)` that must stay the first statement
+            // in the file: insert after it, never above it.
+            $insertionPoint = $match[0][1] + strlen($match[0][0]);
+            $importStatement = "\n" . $importStatement;
         } elseif (preg_match('/^<\?php\s*/m', $context->code, $match, PREG_OFFSET_CAPTURE)) {
+            // No namespace, declare, or imports: insert after the opening tag.
             $insertionPoint = $match[0][1] + strlen($match[0][0]);
             $importStatement = "\n" . $importStatement;
         } else {
