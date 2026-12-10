@@ -21,38 +21,47 @@ class GitDirtyFiles
 
         $gitRoot = trim($gitRoot);
 
-        $output = self::exec('git status --porcelain', $workingDir);
+        // `-z` emits NUL-separated records with raw, unquoted paths, so names
+        // containing spaces or non-ASCII survive intact (plain `--porcelain`
+        // wraps those in quotes with escapes). `--untracked-files=all` lists
+        // every file inside a newly created untracked directory instead of
+        // collapsing it to one directory entry, which would then be skipped by
+        // the caller's `.php` filter. Both are needed so generated files are
+        // not silently left unscanned.
+        $output = self::exec('git status --porcelain -z --untracked-files=all', $workingDir);
 
         if ($output === null) {
             return null;
         }
 
-        $lines = preg_split('/\R+/', $output, flags: PREG_SPLIT_NO_EMPTY);
-
-        if (empty($lines)) {
-            return [];
-        }
-
+        $records = explode("\0", $output);
         $files = [];
 
-        foreach ($lines as $line) {
-            if (strlen($line) < 4) {
+        for ($i = 0, $count = count($records); $i < $count; $i++) {
+            $record = $records[$i];
+
+            // The trailing field after the final NUL separator is empty.
+            if (strlen($record) < 4) {
                 continue;
             }
 
-            $status = trim(substr($line, 0, 2));
+            $x = $record[0];
+            $y = $record[1];
+            $status = trim(substr($record, 0, 2));
 
-            // Skip deleted files
+            // A rename/copy stores the destination path in this record and the
+            // original path in the following NUL field; consume and skip it.
+            if ($x === 'R' || $x === 'C' || $y === 'R' || $y === 'C') {
+                $i++;
+            }
+
+            // Skip deleted files (the path no longer exists to scan).
             if ($status === 'D') {
                 continue;
             }
 
-            $filePath = trim(substr($line, 3));
-
-            // Handle renamed files (take the new name after " -> ")
-            if (str_contains($filePath, ' -> ')) {
-                $filePath = trim(explode(' -> ', $filePath, 2)[1]);
-            }
+            // Format is "XY <path>": two status chars, one space, then the path.
+            $filePath = substr($record, 3);
 
             $absolutePath = realpath($gitRoot.DIRECTORY_SEPARATOR.$filePath);
 
