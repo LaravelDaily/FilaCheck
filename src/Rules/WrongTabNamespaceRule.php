@@ -131,7 +131,11 @@ class WrongTabNamespaceRule implements FixableRule, ProvidesAgentFix
         }
 
         if ($originalClassName === 'Tab') {
-            $importViolation = $this->buildImportViolation(self::CORRECT_NAMESPACE, $context);
+            // A standalone `Tab::make()` with no import is the file's only finding, so the
+            // missing import is reported visibly and fails the scan rather than being hidden.
+            // (When the import instead supports a visible fix - the `Tabs\Tab` branch above -
+            // it stays silent.)
+            $importViolation = $this->buildImportViolation(self::CORRECT_NAMESPACE, $context, silent: false);
 
             if ($importViolation !== null) {
                 $violations[] = $importViolation;

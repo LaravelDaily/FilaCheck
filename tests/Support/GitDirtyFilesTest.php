@@ -142,3 +142,34 @@ it('returns multiple dirty files', function () {
 
     expect($result)->toHaveCount(3);
 });
+
+it('returns php files inside newly created untracked directories', function () {
+    file_put_contents($this->tempDir.'/seed.php', '<?php echo "seed";');
+    exec('cd '.$this->tempDir.' && git add . && git commit -m "initial"');
+
+    mkdir($this->tempDir.'/app/Filament/Resources/NewGroup', 0755, true);
+    file_put_contents($this->tempDir.'/app/Filament/Resources/NewGroup/NewGroupResource.php', '<?php echo "new";');
+
+    $result = GitDirtyFiles::get($this->tempDir);
+    $endsWith = fn (string $suffix): bool => (bool) array_filter(
+        $result,
+        fn (string $path): bool => str_ends_with(str_replace('\\', '/', $path), $suffix)
+    );
+
+    expect($endsWith('app/Filament/Resources/NewGroup/NewGroupResource.php'))->toBeTrue();
+});
+
+it('returns changed and untracked files whose names contain spaces', function () {
+    file_put_contents($this->tempDir.'/seed.php', '<?php echo "seed";');
+    exec('cd '.$this->tempDir.' && git add . && git commit -m "initial"');
+
+    file_put_contents($this->tempDir.'/My Resource.php', '<?php echo "spaced";');
+
+    $result = GitDirtyFiles::get($this->tempDir);
+    $endsWith = fn (string $suffix): bool => (bool) array_filter(
+        $result,
+        fn (string $path): bool => str_ends_with(str_replace('\\', '/', $path), $suffix)
+    );
+
+    expect($endsWith('/My Resource.php'))->toBeTrue();
+});

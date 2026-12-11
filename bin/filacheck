@@ -295,15 +295,29 @@ if ($dirty) {
 
 $reporter = ReporterFactory::make($output, $verbose);
 
+// Silent violations (an auto-added import that supports a visible fix) are hidden
+// from the report, so they must not drive the pass/fail exit status on their own -
+// otherwise the summary ("All rules passed!") and the exit code disagree. A finding
+// that should fail the scan is emitted as a visible violation (see WrongTabNamespaceRule
+// for a standalone missing import). Count only the violations the reporter shows.
+$visibleViolationCount = count(array_filter($violations, fn ($violation) => ! $violation->silent));
+
 if ($fix && count($violations) > 0) {
     $fixer = new CodeFixer();
     $fixResults = $fixer->fix($violations, $backup, $dryRun);
 
     $reporter->reportWithFixes($scanner->getRules(), $violations, $fixResults);
 
+    // A dry run writes nothing, so every visible violation still remains in the
+    // code and must fail the exit status (including automatically fixable ones).
+    // A real fix run only fails for the violations it could not fix.
+    if ($dryRun) {
+        exit($visibleViolationCount > 0 ? 1 : 0);
+    }
+
     exit($fixResults['skipped'] > 0 ? 1 : 0);
 }
 
 $reporter->report($scanner->getRules(), $violations);
 
-exit(count($violations) > 0 ? 1 : 0);
+exit($visibleViolationCount > 0 ? 1 : 0);
