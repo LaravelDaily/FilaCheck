@@ -48,6 +48,12 @@
     "suggest": {
         "laraveldaily/filacheck-pro": "Unlock performance rules, best practices checks, and more advanced static analysis"
     },
+    "scripts": {
+        "test:pest": "@php vendor/bin/pest",
+        "hooks:install": "git config --local core.hooksPath .githooks",
+        "post-install-cmd": "@hooks:install",
+        "post-update-cmd": "@hooks:install"
+    },
     "minimum-stability": "stable",
     "prefer-stable": true
 }

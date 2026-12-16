@@ -1,0 +1,9 @@
+#!/bin/sh
+
+set -e
+
+# Keep Git commands in temporary test repositories independent of this commit.
+git_local_env=$(git rev-parse --local-env-vars)
+unset $git_local_env
+
+exec composer test:pest
