@@ -229,6 +229,28 @@ jobs:
 
 Contributions are welcome! Please feel free to submit a Pull Request.
 
+From your local clone, install development dependencies:
+
+```bash
+composer install
+```
+
+Composer automatically configures the pre-commit hook after install or update.
+The hook runs `composer test:pest` before each commit and blocks the commit if
+the tests fail.
+
+Run the test suite manually with:
+
+```bash
+composer test:pest
+```
+
+To activate the hook in an existing clone without reinstalling dependencies, run:
+
+```bash
+composer hooks:install
+```
+
 ## License
 
 MIT License. See [LICENSE](LICENSE) for details.
