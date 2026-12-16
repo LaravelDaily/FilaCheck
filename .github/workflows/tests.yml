@@ -49,8 +49,8 @@ jobs:
           composer update --prefer-dist --no-interaction
 
       - name: Run tests
-        run: php vendor/bin/pest ${{ matrix.test_path }}
+        run: composer test:pest -- ${{ matrix.test_path }}
 
       - name: Test CLI path casing on Windows
         if: runner.os == 'Windows'
-        run: php vendor/bin/pest tests/Scanner/ExtraPathRuleTest.php --filter 'respects filesystem case sensitivity'
+        run: composer test:pest -- tests/Scanner/ExtraPathRuleTest.php --filter 'respects filesystem case sensitivity'
