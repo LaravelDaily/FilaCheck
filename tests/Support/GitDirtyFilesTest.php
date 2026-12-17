@@ -16,6 +16,14 @@ beforeEach(function () {
     (new Process(['git', 'config', 'user.email', 'test@test.com'], $this->tempDir))->mustRun();
     (new Process(['git', 'config', 'user.name', 'Test'], $this->tempDir))->mustRun();
     (new Process(['git', 'config', 'commit.gpgSign', 'false'], $this->tempDir))->mustRun();
+    $this->createSymlink = static function (string $target, string $link): bool {
+        set_error_handler(static fn (): bool => true);
+        try {
+            return symlink($target, $link);
+        } finally {
+            restore_error_handler();
+        }
+    };
 });
 
 afterEach(function () {
@@ -113,6 +121,30 @@ it('returns absolute file paths', function () {
     expect(file_exists($result[0]))->toBeTrue();
     // Paths should be resolved (no symlinks) since realpath() is used
     expect($result[0])->toBe(realpath($this->tempDir.'/file.php'));
+});
+
+it('excludes dirty symlink paths while retaining ordinary dirty paths', function () {
+    file_put_contents($this->tempDir.'/seed.php', '<?php echo "seed";');
+    exec('cd '.$this->tempDir.' && git add . && git commit -m "initial"');
+
+    file_put_contents($this->tempDir.'/ordinary.php', '<?php echo "changed";');
+    $external = $this->tempDir.'-external.php';
+    file_put_contents($external, '<?php echo "external";');
+    try {
+        if (! ($this->createSymlink)($external, $this->tempDir.'/linked.php')) {
+            $this->markTestSkipped('Symlinks are unavailable on this platform.');
+        }
+
+        $result = GitDirtyFiles::get($this->tempDir);
+
+        expect($result)->toContain(realpath($this->tempDir.'/ordinary.php'))
+            ->and($result)->not->toContain(realpath($external));
+    } finally {
+        if (is_link($this->tempDir.'/linked.php')) {
+            unlink($this->tempDir.'/linked.php');
+        }
+        unlink($external);
+    }
 });
 
 it('returns files from subdirectories', function () {

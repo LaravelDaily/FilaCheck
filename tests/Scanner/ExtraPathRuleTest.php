@@ -7,6 +7,7 @@ use Filacheck\Scanner\ResourceScanner;
 use Filacheck\Support\Context;
 use Filacheck\Support\Violation;
 use PhpParser\Node;
+use Symfony\Component\Process\Process;
 
 function createExtraPathRule(array $paths): ExtraPathRule
 {
@@ -51,6 +52,17 @@ function createExtraPathRule(array $paths): ExtraPathRule
     };
 }
 
+function createExtraPathTestSymlink(string $target, string $link): bool
+{
+    set_error_handler(static fn (): bool => true);
+
+    try {
+        return symlink($target, $link);
+    } finally {
+        restore_error_handler();
+    }
+}
+
 beforeEach(function () {
     $this->tempDir = sys_get_temp_dir().'/filacheck-extra-path-test-'.uniqid();
     mkdir($this->tempDir, 0755, true);
@@ -62,7 +74,7 @@ afterEach(function () {
         RecursiveIteratorIterator::CHILD_FIRST
     );
     foreach ($iterator as $file) {
-        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+        $file->isDir() && ! $file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
     }
     rmdir($this->tempDir);
 });
@@ -230,3 +242,84 @@ it('scans an extra path when the main path is a sibling with a shared prefix', f
     expect($process->getExitCode())->toBe(0)
         ->and(file_get_contents($file))->toBe('<?php $this->assertSchemaStateSet(["name" => "value"]);');
 });
+
+it('rejects linked automatic tests scopes while continuing an independent main scope', function (bool $dirty) {
+    mkdir($this->tempDir.'/scan', 0755, true);
+    mkdir($this->tempDir.'/tests-target', 0755, true);
+    $mainFile = $this->tempDir.'/scan/Resource.php';
+    $extraFile = $this->tempDir.'/tests-target/ExampleTest.php';
+    file_put_contents($mainFile, '<?php $input->live();');
+    file_put_contents($extraFile, '<?php $this->assertFormSet(["name" => "value"]);');
+
+    if ($dirty) {
+        (new Process(['git', 'init', '-q'], $this->tempDir))->mustRun();
+        (new Process(['git', 'config', 'user.email', 'test@example.com'], $this->tempDir))->mustRun();
+        (new Process(['git', 'config', 'user.name', 'Test'], $this->tempDir))->mustRun();
+        (new Process(['git', 'add', 'scan/Resource.php', 'tests-target/ExampleTest.php'], $this->tempDir))->mustRun();
+        (new Process(['git', 'commit', '-qm', 'seed'], $this->tempDir))->mustRun();
+        file_put_contents($mainFile, '<?php $input->reactive();');
+        file_put_contents($extraFile, '<?php $this->assertFormSet(["name" => "value"]);');
+    }
+
+    $link = $this->tempDir.'/tests';
+
+    try {
+        if (! createExtraPathTestSymlink('tests-target', $link)) {
+            $this->markTestSkipped('Symlinks unavailable on platform.');
+        }
+
+        $arguments = ['scan', ...($dirty ? ['--dirty'] : []), '--fix'];
+        $process = new Process([PHP_BINARY, dirname(__DIR__, 2).'/bin/filacheck', ...$arguments], $this->tempDir);
+        $process->run();
+
+        expect($process->getExitCode())->toBe(0)
+            ->and(file_get_contents($mainFile))->toBe('<?php $input->live();')
+            ->and(file_get_contents($extraFile))->toBe('<?php $this->assertFormSet(["name" => "value"]);')
+            ->and(file_exists($extraFile.'.bak'))->toBeFalse();
+    } finally {
+        if (is_link($link)) {
+            unlink($link);
+        }
+    }
+})->with([false, true]);
+
+it('scans an independent automatic extra scope when the main input is linked', function (bool $dirty) {
+    mkdir($this->tempDir.'/main-target', 0755, true);
+    mkdir($this->tempDir.'/tests', 0755, true);
+    $mainFile = $this->tempDir.'/main-target/Resource.php';
+    $extraFile = $this->tempDir.'/tests/ExampleTest.php';
+    file_put_contents($mainFile, '<?php $input->reactive();');
+    file_put_contents($extraFile, $dirty
+        ? '<?php $this->assertSchemaStateSet(["name" => "value"]);'
+        : '<?php $this->assertFormSet(["name" => "value"]);');
+
+    if ($dirty) {
+        (new Process(['git', 'init', '-q'], $this->tempDir))->mustRun();
+        (new Process(['git', 'config', 'user.email', 'test@example.com'], $this->tempDir))->mustRun();
+        (new Process(['git', 'config', 'user.name', 'Test'], $this->tempDir))->mustRun();
+        (new Process(['git', 'add', 'main-target/Resource.php', 'tests/ExampleTest.php'], $this->tempDir))->mustRun();
+        (new Process(['git', 'commit', '-qm', 'seed'], $this->tempDir))->mustRun();
+        file_put_contents($extraFile, '<?php $this->assertFormSet(["name" => "value"]);');
+    }
+
+    $mainLink = $this->tempDir.'/linked-main';
+
+    try {
+        if (! createExtraPathTestSymlink('main-target', $mainLink)) {
+            $this->markTestSkipped('Symlinks unavailable on platform.');
+        }
+
+        $arguments = ['linked-main', ...($dirty ? ['--dirty'] : []), '--fix'];
+        $process = new Process([PHP_BINARY, dirname(__DIR__, 2).'/bin/filacheck', ...$arguments], $this->tempDir);
+        $process->run();
+
+        expect($process->getExitCode())->toBe(0)
+            ->and(file_get_contents($mainFile))->toBe('<?php $input->reactive();')
+            ->and(file_get_contents($extraFile))->toBe('<?php $this->assertSchemaStateSet(["name" => "value"]);')
+            ->and(file_exists($mainFile.'.bak'))->toBeFalse();
+    } finally {
+        if (is_link($mainLink)) {
+            unlink($mainLink);
+        }
+    }
+})->with([false, true]);

@@ -16,6 +16,8 @@ composer require laraveldaily/filacheck --dev
 
 You can run Filacheck as a Terminal command.
 
+Scanning excludes PHP and Blade source paths that traverse a symbolic link, including links whose targets are inside the scan directory. Explicit inputs, dirty-file scans, and automatically selected CLI scopes follow the same policy: paths traversing a symbolic link are excluded, while independently eligible scopes continue to scan.
+
 ```bash
 # Scan default app/Filament directory
 vendor/bin/filacheck
