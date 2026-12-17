@@ -194,13 +194,18 @@ if ($dirty) {
     // the canonical paths returned by GitDirtyFiles. Extra paths track their
     // owning rules so dirty files inside them are scanned only with the
     // requesting rule(s).
-    $mainScanPath = realpath($path) ?: null;
+    $mainScanPath = PathIdentity::hasSymlink($path) ? null : (realpath($path) ?: null);
 
     $extraPathRules = array_filter($scanner->getRules(), fn ($rule) => $rule instanceof ExtraPathRule);
     $extraPathOwners = [];
     foreach ($extraPathRules as $rule) {
         foreach ($rule->extraScanPaths() as $extraPath) {
-            $fullPath = realpath(getcwd().DIRECTORY_SEPARATOR.$extraPath);
+            $originalExtraPath = getcwd().DIRECTORY_SEPARATOR.$extraPath;
+            if (PathIdentity::hasSymlink($originalExtraPath)) {
+                continue;
+            }
+
+            $fullPath = realpath($originalExtraPath);
             if ($fullPath !== false && is_dir($fullPath)) {
                 $extraPathOwners[$fullPath][] = $rule;
             }
@@ -210,7 +215,8 @@ if ($dirty) {
     $hasBladeRules = ! empty(array_filter($scanner->getRules(), fn ($rule) => $rule instanceof BladeRule));
     $bladeDir = null;
     if ($hasBladeRules) {
-        $resolvedBladeDir = realpath(getcwd().DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'views'.DIRECTORY_SEPARATOR.'filament');
+        $originalBladeDir = getcwd().DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'views'.DIRECTORY_SEPARATOR.'filament';
+        $resolvedBladeDir = PathIdentity::hasSymlink($originalBladeDir) ? false : realpath($originalBladeDir);
         if ($resolvedBladeDir !== false) {
             $bladeDir = $resolvedBladeDir;
         }
@@ -271,13 +277,19 @@ if ($dirty) {
             }
         }
 
-        $mainPath = realpath($path);
+        $mainPath = PathIdentity::hasSymlink($path) ? false : realpath($path);
         foreach ($extraPathOwners as $extraPath => $rulesForPath) {
-            $fullPath = realpath(getcwd().DIRECTORY_SEPARATOR.$extraPath);
-            // Skip if already covered by the main scan path
-            if ($fullPath !== false && is_dir($fullPath) && $mainPath !== false
-                && ! PathIdentity::contains($mainPath, $fullPath)
-                && ! PathIdentity::contains($fullPath, $mainPath)) {
+            $originalExtraPath = getcwd().DIRECTORY_SEPARATOR.$extraPath;
+            if (PathIdentity::hasSymlink($originalExtraPath)) {
+                continue;
+            }
+
+            $fullPath = realpath($originalExtraPath);
+            // Keep independent extra scopes when the main input was rejected.
+            // Otherwise, skip scopes already covered by the valid main path.
+            if ($fullPath !== false && is_dir($fullPath) && ($mainPath === false
+                || (! PathIdentity::contains($mainPath, $fullPath)
+                    && ! PathIdentity::contains($fullPath, $mainPath)))) {
                 $extraViolations = $scanner->scan($fullPath, getcwd(), $rulesForPath);
                 $violations = array_merge($violations, $extraViolations);
             }

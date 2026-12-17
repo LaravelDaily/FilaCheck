@@ -3,6 +3,16 @@
 use Filacheck\Fixer\CodeFixer;
 use Filacheck\Support\Violation;
 
+function createFixerTestSymlink(string $target, string $link): bool
+{
+    set_error_handler(static fn (): bool => true);
+    try {
+        return symlink($target, $link);
+    } finally {
+        restore_error_handler();
+    }
+}
+
 // Override only the fixer namespace operations so failure paths remain deterministic.
 eval(<<<'PHP'
 namespace Filacheck\Fixer;
@@ -41,9 +51,12 @@ beforeEach(function () {
 });
 
 afterEach(function () {
-    $files = glob($this->tempDir.'/*');
+    $files = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($this->tempDir, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST,
+    );
     foreach ($files as $file) {
-        unlink($file);
+        $file->isDir() && ! $file->isLink() ? rmdir($file->getPathname()) : unlink($file->getPathname());
     }
     rmdir($this->tempDir);
 });
@@ -465,6 +478,140 @@ it('groups case variants only when they refer to the same file', function () {
         ->and($results['byFile'])->toHaveCount($sameFile ? 1 : 2)
         ->and(file_get_contents($file))->toBe('<?php $input->live();')
         ->and(file_get_contents($alternate))->toBe('<?php $input->live();');
+});
+
+it('rejects symlink violations regardless of their order beside an ordinary target', function (bool $linkedFirst) {
+    $target = $this->tempDir.'/target.php';
+    $linked = $this->tempDir.'/linked.php';
+    $original = '<?php $input->reactive();';
+    file_put_contents($target, $original);
+    try {
+        if (! createFixerTestSymlink('target.php', $linked)) {
+            $this->markTestSkipped('Symlinks are unavailable on this platform.');
+        }
+
+        $makeViolation = fn (string $file) => new Violation(
+            level: 'warning',
+            message: 'Fixable',
+            file: $file,
+            line: 1,
+            isFixable: true,
+            startPos: 14,
+            endPos: 22,
+            replacement: 'live',
+        );
+        $paths = $linkedFirst ? [$linked, $target] : [$target, $linked];
+        $results = (new CodeFixer)->fix(array_map($makeViolation, $paths));
+
+        expect($results['fixed'])->toBe(1)
+            ->and($results['skipped'])->toBe(1)
+            ->and(file_get_contents($target))->toBe('<?php $input->live();')
+            ->and(file_get_contents($linked))->toBe('<?php $input->live();')
+            ->and($results['byFile'][$linked]['fixed'])->toBe(0)
+            ->and($results['byFile'][$linked]['skipped'])->toBe(1);
+    } finally {
+        if (is_link($linked)) {
+            unlink($linked);
+        }
+    }
+})->with([true, false]);
+
+it('does not create a backup or change a symlink target in backup or dry-run mode', function (bool $dryRun) {
+    $target = $this->tempDir.'/target.php';
+    $linked = $this->tempDir.'/linked.php';
+    $original = '<?php $input->reactive();';
+    file_put_contents($target, $original);
+    try {
+        if (! createFixerTestSymlink('target.php', $linked)) {
+            $this->markTestSkipped('Symlinks are unavailable on this platform.');
+        }
+
+        $violation = new Violation(level: 'warning', message: 'Fixable', file: $linked, line: 1, isFixable: true, startPos: 14, endPos: 22, replacement: 'live');
+        $results = (new CodeFixer)->fix([$violation], createBackup: true, dryRun: $dryRun);
+
+        expect($results['fixed'])->toBe(0)
+            ->and($results['skipped'])->toBe(1)
+            ->and(file_get_contents($target))->toBe($original)
+            ->and(file_exists($target.'.bak'))->toBeFalse()
+            ->and(file_exists($linked.'.bak'))->toBeFalse();
+    } finally {
+        if (is_link($linked)) {
+            unlink($linked);
+        }
+    }
+})->with([false, true]);
+
+it('skips a source replaced by a symlink after scanning', function () {
+    $source = $this->tempDir.'/source.php';
+    $target = $this->tempDir.'/outside.php';
+    file_put_contents($source, '<?php $input->reactive();');
+    file_put_contents($target, '<?php $input->reactive();');
+    $scanner = new \Filacheck\Scanner\ResourceScanner;
+    $scanner->addRule(new \Filacheck\Rules\DeprecatedReactiveRule);
+    $violations = $scanner->scan($source);
+    expect($violations)->toHaveCount(1);
+    unlink($source);
+    try {
+        if (! createFixerTestSymlink('outside.php', $source)) {
+            $this->markTestSkipped('Symlinks are unavailable on this platform.');
+        }
+
+        $results = (new CodeFixer)->fix($violations, createBackup: true);
+
+        expect($results['fixed'])->toBe(0)
+            ->and($results['skipped'])->toBe(1)
+            ->and(file_get_contents($target))->toBe('<?php $input->reactive();')
+            ->and(file_exists($target.'.bak'))->toBeFalse();
+    } finally {
+        if (is_link($source)) {
+            unlink($source);
+        }
+    }
+});
+
+it('rejects Unix backslash-named symlink files and ancestors while fixing ordinary controls', function () {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        $this->markTestSkipped('Literal backslash path names are Unix-specific.');
+    }
+
+    $target = $this->tempDir.'/real/source.php';
+    $ordinary = $this->tempDir.'/ordinary\\source.php';
+    $linkedFile = $this->tempDir.'/linked\\file.php';
+    $linkedDirectory = $this->tempDir.'/linked\\directory';
+    mkdir(dirname($target));
+    file_put_contents($target, '<?php $input->reactive();');
+    file_put_contents($ordinary, '<?php $input->reactive();');
+
+    try {
+        if (! createFixerTestSymlink('real/source.php', $linkedFile)
+            || ! createFixerTestSymlink('real', $linkedDirectory)) {
+            $this->markTestSkipped('Symlinks are unavailable on this platform.');
+        }
+
+        $scanner = new \Filacheck\Scanner\ResourceScanner;
+        $scanner->addRule(new \Filacheck\Rules\DeprecatedReactiveRule);
+        $ordinaryViolations = $scanner->scan($ordinary);
+        expect($ordinaryViolations)->toHaveCount(1)
+            ->and($scanner->scan($linkedFile))->toBe([])
+            ->and($scanner->scan($linkedDirectory.'/source.php'))->toBe([]);
+
+        $violation = new Violation(level: 'warning', message: 'Fixable', file: $linkedFile, line: 1, isFixable: true, startPos: 14, endPos: 22, replacement: 'live');
+        $ancestorViolation = new Violation(level: 'warning', message: 'Fixable', file: $linkedDirectory.'/source.php', line: 1, isFixable: true, startPos: 14, endPos: 22, replacement: 'live');
+        $results = (new CodeFixer)->fix([...$ordinaryViolations, $violation, $ancestorViolation], createBackup: true);
+
+        expect($results['fixed'])->toBe(1)
+            ->and($results['skipped'])->toBe(2)
+            ->and(file_get_contents($ordinary))->toBe('<?php $input->live();')
+            ->and(file_get_contents($target))->toBe('<?php $input->reactive();')
+            ->and(file_exists($linkedFile.'.bak'))->toBeFalse()
+            ->and(file_exists($target.'.bak'))->toBeFalse();
+    } finally {
+        foreach ([$linkedFile, $linkedDirectory] as $link) {
+            if (is_link($link)) {
+                unlink($link);
+            }
+        }
+    }
 });
 
 function makeCommandFixture(string $tempDir): string

@@ -5,6 +5,7 @@ namespace Filacheck\Scanner;
 use Filacheck\Rules\BladeRule;
 use Filacheck\Rules\Rule;
 use Filacheck\Support\Context;
+use Filacheck\Support\PathIdentity;
 use Filacheck\Support\Violation;
 use PhpParser\Error;
 use PhpParser\Node;
@@ -54,6 +55,10 @@ class ResourceScanner
      */
     public function scan(string $path, ?string $basePath = null, ?array $rules = null): array
     {
+        if (PathIdentity::hasSymlink($path)) {
+            return [];
+        }
+
         $violations = [];
         $files = $this->findPhpFiles($path);
         $effectiveRules = $rules ?? $this->rules;
@@ -71,6 +76,10 @@ class ResourceScanner
      */
     public function scanBladeFiles(string $directory, string $basePath): array
     {
+        if (PathIdentity::hasSymlink($directory)) {
+            return [];
+        }
+
         $bladeRules = array_filter($this->rules, fn (Rule $rule) => $rule instanceof BladeRule);
 
         if (empty($bladeRules)) {
@@ -81,9 +90,14 @@ class ResourceScanner
         $files = $this->findBladeFiles($directory);
 
         foreach ($files as $file) {
-            $code = file_get_contents($file->getPathname());
+            $filePath = $file->getPathname();
+            if (PathIdentity::hasSymlink($filePath)) {
+                continue;
+            }
+
+            $code = file_get_contents($filePath);
             $context = new Context(
-                file: $file->getPathname(),
+                file: $filePath,
                 code: $code,
                 basePath: $basePath,
             );
@@ -107,7 +121,7 @@ class ResourceScanner
     {
         $bladeRules = array_filter($this->rules, fn (Rule $rule) => $rule instanceof BladeRule);
 
-        if (empty($bladeRules) || ! is_file($filePath)) {
+        if (empty($bladeRules) || PathIdentity::hasSymlink($filePath) || ! is_file($filePath)) {
             return [];
         }
 
@@ -146,7 +160,7 @@ class ResourceScanner
         );
 
         foreach ($iterator as $file) {
-            if ($file->isFile() && str_ends_with($file->getFilename(), '.blade.php')) {
+            if ($file->isFile() && str_ends_with($file->getFilename(), '.blade.php') && ! PathIdentity::hasSymlink($file->getPathname())) {
                 $files[] = $file;
             }
         }
@@ -159,6 +173,10 @@ class ResourceScanner
      */
     private function findPhpFiles(string $path): array
     {
+        if (PathIdentity::hasSymlink($path)) {
+            return [];
+        }
+
         if (is_file($path)) {
             if (pathinfo($path, PATHINFO_EXTENSION) === 'php') {
                 return [new SplFileInfo($path)];
@@ -177,7 +195,7 @@ class ResourceScanner
         );
 
         foreach ($iterator as $file) {
-            if ($file->isFile() && $file->getExtension() === 'php') {
+            if ($file->isFile() && $file->getExtension() === 'php' && ! PathIdentity::hasSymlink($file->getPathname())) {
                 $files[] = $file;
             }
         }
@@ -191,8 +209,12 @@ class ResourceScanner
      */
     private function scanFile(SplFileInfo $file, ?string $basePath, array $rules): array
     {
-        $code = file_get_contents($file->getPathname());
         $filePath = $file->getPathname();
+        if (PathIdentity::hasSymlink($filePath)) {
+            return [];
+        }
+
+        $code = file_get_contents($filePath);
 
         // Make path relative to basePath if provided
         if ($basePath !== null && str_starts_with($filePath, $basePath)) {

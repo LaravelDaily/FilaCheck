@@ -47,6 +47,14 @@ function createTestBladeRule(): BladeRule
 beforeEach(function () {
     $this->tempDir = sys_get_temp_dir().'/filacheck-blade-test-'.uniqid();
     mkdir($this->tempDir, 0755, true);
+    $this->createSymlink = static function (string $target, string $link): bool {
+        set_error_handler(static fn (): bool => true);
+        try {
+            return symlink($target, $link);
+        } finally {
+            restore_error_handler();
+        }
+    };
 });
 
 afterEach(function () {
@@ -90,6 +98,35 @@ it('returns empty array when file does not exist', function () {
     $violations = $scanner->scanBladeFile($this->tempDir.'/nonexistent.blade.php', $this->tempDir);
 
     expect($violations)->toHaveCount(0);
+});
+
+it('excludes symlinked blade files and linked directory ancestors', function () {
+    $target = $this->tempDir.'/target.blade.php';
+    file_put_contents($target, '<div>@deprecated target</div>');
+    $links = ['linked.blade.php', 'linked-directory', 'dangling.blade.php'];
+    try {
+        if (! ($this->createSymlink)('target.blade.php', $this->tempDir.'/linked.blade.php')
+            || ! ($this->createSymlink)('.', $this->tempDir.'/linked-directory')
+            || ! ($this->createSymlink)('missing.blade.php', $this->tempDir.'/dangling.blade.php')) {
+            $this->markTestSkipped('Symlinks are unavailable on this platform.');
+        }
+
+        $scanner = new ResourceScanner;
+        $scanner->addRule(createTestBladeRule());
+
+        expect($scanner->scanBladeFile($this->tempDir.'/linked.blade.php', $this->tempDir))->toBe([])
+            ->and($scanner->scanBladeFile($this->tempDir.'/linked-directory/target.blade.php', $this->tempDir))->toBe([])
+            ->and($scanner->scanBladeFile($this->tempDir.'/dangling.blade.php', $this->tempDir))->toBe([])
+            ->and($scanner->scanBladeFiles($this->tempDir.'/linked-directory', $this->tempDir))->toBe([])
+            ->and($scanner->scanBladeFiles($this->tempDir, $this->tempDir))->toHaveCount(1)
+            ->and(file_get_contents($target))->toBe('<div>@deprecated target</div>');
+    } finally {
+        foreach ($links as $name) {
+            if (is_link($this->tempDir.'/'.$name)) {
+                unlink($this->tempDir.'/'.$name);
+            }
+        }
+    }
 });
 
 it('returns empty array when no blade rules are registered', function () {

@@ -63,7 +63,12 @@ class GitDirtyFiles
             // Format is "XY <path>": two status chars, one space, then the path.
             $filePath = substr($record, 3);
 
-            $absolutePath = realpath($gitRoot.DIRECTORY_SEPARATOR.$filePath);
+            $originalPath = $gitRoot.DIRECTORY_SEPARATOR.$filePath;
+            if (PathIdentity::hasSymlink($originalPath)) {
+                continue;
+            }
+
+            $absolutePath = realpath($originalPath);
 
             if ($absolutePath !== false) {
                 $files[] = $absolutePath;

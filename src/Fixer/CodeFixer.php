@@ -102,6 +102,13 @@ class CodeFixer
         $paths = [];
 
         foreach ($violations as $violation) {
+            if (PathIdentity::hasSymlink($violation->file)) {
+                $this->fileAliases[$violation->file] = $violation->file;
+                $grouped[$violation->file][] = $violation;
+
+                continue;
+            }
+
             $identity = PathIdentity::of($violation->file);
             $paths[$identity] ??= $violation->file;
             $this->fileAliases[$violation->file] = $paths[$identity];
@@ -116,6 +123,14 @@ class CodeFixer
      */
     private function fixFile(string $file, array $violations, bool $createBackup, bool $dryRun): void
     {
+        if (PathIdentity::hasSymlink($file)) {
+            $skipped = count($violations);
+            $this->totalSkipped += $skipped;
+            $this->results[$file] = ['fixed' => 0, 'skipped' => $skipped];
+
+            return;
+        }
+
         if (! file_exists($file)) {
             return;
         }
@@ -142,6 +157,13 @@ class CodeFixer
 
         if (count($fixableViolations) === 0) {
             $this->results[$file] = ['fixed' => 0, 'skipped' => $skipped];
+
+            return;
+        }
+
+        if (PathIdentity::hasSymlink($file)) {
+            $this->totalSkipped += count($fixableViolations);
+            $this->results[$file] = ['fixed' => 0, 'skipped' => $skipped + count($fixableViolations)];
 
             return;
         }
@@ -182,6 +204,13 @@ class CodeFixer
         }
 
         if (! $dryRun) {
+            if (PathIdentity::hasSymlink($file)) {
+                $this->totalSkipped += count($fixableViolations);
+                $this->results[$file] = ['fixed' => 0, 'skipped' => $skipped + count($fixableViolations)];
+
+                return;
+            }
+
             file_put_contents($file, $content);
         }
 
