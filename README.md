@@ -102,7 +102,7 @@ FilaCheck includes the following rules for detecting deprecated code patterns an
 |------|-------------|---------|
 | `deprecated-reactive` | Detects `->reactive()` which should be replaced with `->live()` | Yes |
 | `deprecated-action-form` | Detects `->form()` on Actions which should be `->schema()` | Yes |
-| `deprecated-filter-form` | Detects `->form()` on Filters which should be `->schema()` | Yes |
+| `deprecated-filter-form` | Detects `->schema()` on Filters which should be `->form()` (Filament 4.16.2+ and 5.11.2+) | Yes |
 | `deprecated-placeholder` | Detects `Placeholder::make()` which should be `TextEntry::make()->state()` | No |
 | `deprecated-mutate-form-data-using` | Detects `->mutateFormDataUsing()` which should be `->mutateDataUsing()` | Yes |
 | `deprecated-empty-label` | Detects `->label('')` which should be `->hiddenLabel()` (or `->iconButton()` on Actions) | Yes |

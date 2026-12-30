@@ -2,6 +2,7 @@
 
 namespace Filacheck\Rules;
 
+use Composer\InstalledVersions;
 use Filacheck\Enums\RuleCategory;
 use Filacheck\Rules\Concerns\CalculatesLineNumbers;
 use Filacheck\Rules\Concerns\ResolvesFilamentDocsUrl;
@@ -18,12 +19,22 @@ class DeprecatedFilterFormRule implements FixableRule, ProvidesAgentFix
 {
     use CalculatesLineNumbers;
     use ResolvesFilamentDocsUrl;
+
     private const FILTER_CLASSES = [
         'Filter',
         'SelectFilter',
+        'MultiSelectFilter',
         'TernaryFilter',
+        'TrashedFilter',
         'QueryBuilder',
     ];
+
+    /**
+     * @param  ?string  $filamentVersion  Normalized Composer version, defaults to the installed one.
+     */
+    public function __construct(
+        private ?string $filamentVersion = null,
+    ) {}
 
     public function name(): string
     {
@@ -37,6 +48,10 @@ class DeprecatedFilterFormRule implements FixableRule, ProvidesAgentFix
 
     public function check(Node $node, Context $context): array
     {
+        if (! $this->isFilterSchemaDeprecated()) {
+            return [];
+        }
+
         if (! $node instanceof MethodCall) {
             return [];
         }
@@ -45,7 +60,7 @@ class DeprecatedFilterFormRule implements FixableRule, ProvidesAgentFix
             return [];
         }
 
-        if ($node->name->name !== 'form') {
+        if ($node->name->name !== 'schema') {
             return [];
         }
 
@@ -60,14 +75,14 @@ class DeprecatedFilterFormRule implements FixableRule, ProvidesAgentFix
         return [
             new Violation(
                 level: 'warning',
-                message: 'The `form()` method on filters is deprecated in Filament 4.',
+                message: 'The `schema()` method on filters is deprecated.',
                 file: $context->file,
                 line: $this->getLineFromPosition($context->code, $startPos),
-                suggestion: 'Use `schema()` instead of `form()`. See: ' . $this->filamentDocsUrl('tables/filters/custom'),
+                suggestion: 'Use `form()` instead of `schema()`. See: ' . $this->filamentDocsUrl('tables/filters/custom'),
                 isFixable: true,
                 startPos: $startPos,
                 endPos: $endPos,
-                replacement: 'schema',
+                replacement: 'form',
             ),
         ];
     }
@@ -75,13 +90,32 @@ class DeprecatedFilterFormRule implements FixableRule, ProvidesAgentFix
     public function agentFix(Violation $violation): mixed
     {
         return [
-            'instructions' => 'Rename the deprecated `form()` method on filters to `schema()`.',
+            'instructions' => 'Rename the deprecated `schema()` method on filters to `form()`.',
             'next_steps' => [
-                'Replace `->form([...])` with `->schema([...])` on the filter. The array of components is unchanged.',
+                'Replace `->schema([...])` with `->form([...])` on the filter. The array of components is unchanged.',
                 'Only apply this rename when the chain originates from a filter class (e.g. `Filter`, `SelectFilter`, `TernaryFilter`, `QueryBuilder`) or inside a class that extends one.',
+                'Do not rename `schema()` on layout components nested inside the filter form (e.g. `Section`, `Grid`) or on actions — `schema()` is still correct there.',
             ],
             'docs' => $this->filamentDocsUrl('tables/filters/custom'),
         ];
+    }
+
+    /**
+     * Filament 4.0 deprecated `form()` on filters in favour of `schema()`, then
+     * reversed that in 4.16.2 and 5.11.2. Both methods work on every version.
+     */
+    private function isFilterSchemaDeprecated(): bool
+    {
+        $version = $this->filamentVersion ?? InstalledVersions::getVersion('filament/tables');
+
+        // Branch installs like `dev-main` have no comparable version, so assume they are current.
+        if ($version === null || str_starts_with($version, 'dev-')) {
+            return true;
+        }
+
+        $reversedIn = version_compare($version, '5.0.0', '>=') ? '5.11.2' : '4.16.2';
+
+        return version_compare($version, $reversedIn, '>=');
     }
 
     private function isFilterContext(MethodCall $node, Context $context): bool
