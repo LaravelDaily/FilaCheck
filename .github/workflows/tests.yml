@@ -14,7 +14,7 @@ jobs:
       fail-fast: true
       matrix:
         os: [ubuntu-latest]
-        php: [8.2, 8.3, 8.4, 8.5]
+        php: [8.3, 8.4, 8.5]
         laravel: [12.*, 13.*]
         include:
           - laravel: 12.*
@@ -26,9 +26,6 @@ jobs:
             laravel: 12.*
             testbench: 10.*
             test_path: tests/Fixer/CodeFixerTest.php
-        exclude:
-          - laravel: 13.*
-            php: 8.2
 
     name: PHP ${{ matrix.php }} - Laravel ${{ matrix.laravel }}${{ matrix.test_path && ' (Windows fixer)' || '' }}
 
